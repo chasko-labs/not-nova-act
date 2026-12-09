@@ -4,3 +4,4 @@ __pycache__/
 *.egg-info/
 artifacts/
 .pytest_cache/
+.scratch/
