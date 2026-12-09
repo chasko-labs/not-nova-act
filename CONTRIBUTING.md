@@ -77,7 +77,7 @@ the same in every repo, for people and agents:
 
 ## commands for this repo
 
-- python tests, the usual command for pytest named in pyproject.toml (pyproject.toml:13): `uv run pytest -q`
+- python tests, the usual command for pytest, shown by pyproject.toml: `uv run pytest -q` (pyproject.toml:13)
 - where this repo's README, AGENTS.md or other docs set a stricter rule (a human approval before merge, a release step, a protected file), that rule wins over this file
 
 ## when to stop and ask
