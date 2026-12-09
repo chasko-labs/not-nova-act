@@ -1,5 +1,7 @@
 # not-nova-act
 
+Contributor rules and the command list: [CONTRIBUTING.md](CONTRIBUTING.md).
+
 Local-first rebuild of everything Amazon Nova Act does: browser action (`act`),
 structured extraction (`act_get`), multi-step workflows, screenshots, DOM checks,
 model registry — on Playwright plus small local vision models. No AWS, no API
