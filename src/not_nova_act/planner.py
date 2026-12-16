@@ -78,7 +78,7 @@ def plan_action(task: str, obs: dict[str, Any],
     shot_b64 = _shrink_for_planning(obs["screenshot_png"])
     body = {"model": model, "prompt": _prompt(task, obs),
             "images": [shot_b64], "stream": False,
-            "options": {"num_ctx": 8192, "think": False}}
+            "think": False, "options": {"num_ctx": 8192}}
     r = httpx.post(f"{OLLAMA_URL}/api/generate", json=body, timeout=timeout)
     r.raise_for_status()
     text = r.json().get("response", "")
