@@ -88,12 +88,19 @@ def test_plan_action_dispatches_to_bedrock_when_selected(monkeypatch):
     assert seen["model"] == "amazon.nova-lite-v1:0"
 
 
-def test_bedrock_client_builds_without_a_named_profile(monkeypatch):
-    monkeypatch.setattr(planner, "_bedrock_client", None)
-    client = planner._bedrock(60, profile=None)
+def test_bedrock_client_builds_without_a_named_profile():
+    client = planner._bedrock(60, region="us-west-2", profile=None)
     assert client.meta.region_name == "us-west-2"
     assert client.meta.service_model.service_name == "bedrock-runtime"
-    monkeypatch.setattr(planner, "_bedrock_client", None)
+
+
+def test_bedrock_client_cache_follows_its_arguments():
+    a = planner._bedrock(60, region="us-west-2", profile=None)
+    b = planner._bedrock(90, region="us-west-2", profile=None)
+    c = planner._bedrock(60, region="us-east-1", profile=None)
+    assert a is planner._bedrock(60, region="us-west-2", profile=None)
+    assert a is not b
+    assert c.meta.region_name == "us-east-1"
 
 
 def test_unknown_backend_is_rejected(monkeypatch):

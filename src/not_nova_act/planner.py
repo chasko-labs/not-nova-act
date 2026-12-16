@@ -7,6 +7,7 @@ Both use prompt-level JSON discipline and parse the reply the same way."""
 
 from __future__ import annotations
 
+import functools
 import json
 import os
 from typing import Any, Literal
@@ -87,24 +88,23 @@ def _shrink_for_planning(png_bytes: bytes) -> str:
     return base64.b64encode(_shrink_jpeg(png_bytes)).decode()
 
 
-_bedrock_client: Any = None
+@functools.lru_cache(maxsize=8)
+def _bedrock_for(timeout: int, region: str, profile: str | None) -> Any:
+    import boto3
+    from botocore.config import Config
+
+    session = boto3.Session(profile_name=profile, region_name=region)
+    return session.client(
+        "bedrock-runtime",
+        config=Config(read_timeout=timeout, retries={"max_attempts": 2}),
+    )
 
 
 def _bedrock(timeout: int, region: str = BEDROCK_REGION,
              profile: str | None = BEDROCK_PROFILE) -> Any:
-    """Lazy bedrock-runtime client. A named profile comes from ~/.aws/config;
-    credentials are read there, never from this code."""
-    global _bedrock_client
-    if _bedrock_client is None:
-        import boto3
-        from botocore.config import Config
-
-        session = boto3.Session(profile_name=profile, region_name=region)
-        _bedrock_client = session.client(
-            "bedrock-runtime",
-            config=Config(read_timeout=timeout, retries={"max_attempts": 2}),
-        )
-    return _bedrock_client
+    """Bedrock-runtime client, cached per (timeout, region, profile). A named
+    profile comes from ~/.aws/config; credentials are never read from code."""
+    return _bedrock_for(timeout, region, profile)
 
 
 def _plan_bedrock(task: str, obs: dict[str, Any], model: str, timeout: int,
