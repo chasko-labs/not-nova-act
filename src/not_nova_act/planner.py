@@ -1,5 +1,8 @@
-"""Qwen3-vl planner: observation -> strict JSON action. Prompt-level JSON
-discipline (the ollama format:json flag returned empty in smoke testing)."""
+"""Planner: observation -> strict JSON action. Two backends behind plan_action.
+
+bedrock (default): an amazon nova vision model on Bedrock Converse, us-west-2.
+ollama: a local qwen3-vl model over the ollama HTTP API (kept for offline dev).
+Both use prompt-level JSON discipline and parse the reply the same way."""
 
 from __future__ import annotations
 
@@ -11,6 +14,11 @@ from pydantic import BaseModel, Field
 
 OLLAMA_URL = os.environ.get("OLLAMA_URL", "http://127.0.0.1:11434")
 PLANNER_MODEL = os.environ.get("NOT_NOVA_ACT_PLANNER_MODEL", "qwen3-vl:8b")
+
+PLANNER_BACKEND = os.environ.get("NOT_NOVA_ACT_PLANNER_BACKEND", "bedrock")
+BEDROCK_MODEL = os.environ.get("NOT_NOVA_ACT_BEDROCK_MODEL", "amazon.nova-lite-v1:0")
+BEDROCK_REGION = os.environ.get("NOT_NOVA_ACT_BEDROCK_REGION", "us-west-2")
+BEDROCK_PROFILE = os.environ.get("NOT_NOVA_ACT_BEDROCK_PROFILE", "jitsi-video-hosting")
 
 
 class ActionPlan(BaseModel):
@@ -26,6 +34,7 @@ def _prompt(task: str, obs: dict[str, Any]) -> str:
         '{"action": "click|fill|select|scroll|goto|wait|done", '
         '"target_ref": "cN", "text": "value for fill/select/goto", '
         '"confidence": 0.0-1.0}',
+        "target_ref must be a ref from Candidates (for example c1), not a name.",
         f"User task: {task}",
         "Candidates:",
     ]
@@ -54,10 +63,9 @@ def _extract_json(text: str) -> str:
 PLAN_IMAGE_WIDTH = 768
 
 
-def _shrink_for_planning(png_bytes: bytes) -> str:
+def _shrink_jpeg(png_bytes: bytes) -> bytes:
     """Downscale to JPEG for fast prefill on partial GPU offload. Full-res
     screenshots stay in artifacts; planning never needs them."""
-    import base64
     import io
 
     from PIL import Image
@@ -67,12 +75,56 @@ def _shrink_for_planning(png_bytes: bytes) -> str:
         im = im.resize((PLAN_IMAGE_WIDTH, int(im.height * PLAN_IMAGE_WIDTH / im.width)))
     buf = io.BytesIO()
     im.save(buf, format="JPEG", quality=70)
-    return base64.b64encode(buf.getvalue()).decode()
+    return buf.getvalue()
 
 
-def plan_action(task: str, obs: dict[str, Any],
-                model: str = PLANNER_MODEL, timeout: int = 280) -> ActionPlan:
-    """One planner call. Raises on transport/parse failure (caller retries)."""
+def _shrink_for_planning(png_bytes: bytes) -> str:
+    import base64
+
+    return base64.b64encode(_shrink_jpeg(png_bytes)).decode()
+
+
+_bedrock_client: Any = None
+
+
+def _bedrock(timeout: int, region: str = BEDROCK_REGION,
+             profile: str = BEDROCK_PROFILE) -> Any:
+    """Lazy bedrock-runtime client. The profile names an sso or agent profile
+    in ~/.aws/config; credentials are read there, never from this code."""
+    global _bedrock_client
+    if _bedrock_client is None:
+        import boto3
+        from botocore.config import Config
+
+        session = boto3.Session(profile_name=profile, region_name=region)
+        _bedrock_client = session.client(
+            "bedrock-runtime",
+            config=Config(read_timeout=timeout, retries={"max_attempts": 2}),
+        )
+    return _bedrock_client
+
+
+def _plan_bedrock(task: str, obs: dict[str, Any], model: str, timeout: int,
+                  client: Any = None) -> ActionPlan:
+    if client is None:
+        client = _bedrock(timeout)
+    jpeg = _shrink_jpeg(obs["screenshot_png"])
+    response = client.converse(
+        modelId=model,
+        messages=[{"role": "user", "content": [
+            {"image": {"format": "jpeg", "source": {"bytes": jpeg}}},
+            {"text": _prompt(task, obs)},
+        ]}],
+        inferenceConfig={"maxTokens": 300, "temperature": 0.0},
+    )
+    text = "".join(
+        block.get("text", "")
+        for block in response["output"]["message"]["content"]
+    )
+    return ActionPlan.model_validate_json(_extract_json(text))
+
+
+def _plan_ollama(task: str, obs: dict[str, Any], model: str, timeout: int) -> ActionPlan:
     import httpx
 
     shot_b64 = _shrink_for_planning(obs["screenshot_png"])
@@ -83,3 +135,14 @@ def plan_action(task: str, obs: dict[str, Any],
     r.raise_for_status()
     text = r.json().get("response", "")
     return ActionPlan.model_validate_json(_extract_json(text))
+
+
+def plan_action(task: str, obs: dict[str, Any],
+                model: str | None = None, timeout: int = 280) -> ActionPlan:
+    """One planner call on the configured backend. Raises on transport or
+    parse failure (caller retries). model=None picks the backend default."""
+    if PLANNER_BACKEND == "ollama":
+        return _plan_ollama(task, obs, model or PLANNER_MODEL, timeout)
+    if PLANNER_BACKEND == "bedrock":
+        return _plan_bedrock(task, obs, model or BEDROCK_MODEL, timeout)
+    raise ValueError(f"unknown NOT_NOVA_ACT_PLANNER_BACKEND: {PLANNER_BACKEND}")
