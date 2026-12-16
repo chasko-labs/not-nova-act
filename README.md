@@ -9,6 +9,12 @@ keys, no hosted model calls by default.
 
 - Sees screenshots and plans the next click with a local vision model
   (`qwen3-vl:8b`) served by ollama — nothing leaves the machine.
+- Planner backend is set by `NOT_NOVA_ACT_PLANNER_BACKEND`. The default is
+  `ollama`. `bedrock` sends each planning screenshot to Amazon Nova Lite
+  (`NOT_NOVA_ACT_BEDROCK_MODEL`, default `amazon.nova-lite-v1:0`) over Bedrock
+  Converse in `NOT_NOVA_ACT_BEDROCK_REGION` (default `us-west-2`). Credentials
+  come from the boto3 chain, or from the named profile in
+  `NOT_NOVA_ACT_BEDROCK_PROFILE` when it is set.
 - When the plan is uncertain, a larger local model (`glimmer-30b`)
   double-checks it before acting.
 - Small cached vision models rank which on-screen element matches a

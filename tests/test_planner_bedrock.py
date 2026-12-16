@@ -74,7 +74,7 @@ def test_invalid_action_fails_validation():
         planner._plan_bedrock("x", OBS, "amazon.nova-lite-v1:0", 60, client=client)
 
 
-def test_plan_action_dispatches_to_bedrock_by_default(monkeypatch):
+def test_plan_action_dispatches_to_bedrock_when_selected(monkeypatch):
     seen = {}
 
     def fake_plan(task, obs, model, timeout, client=None):
@@ -86,6 +86,14 @@ def test_plan_action_dispatches_to_bedrock_by_default(monkeypatch):
     monkeypatch.setattr(planner, "_plan_bedrock", fake_plan)
     assert planner.plan_action("t", OBS).action == "done"
     assert seen["model"] == "amazon.nova-lite-v1:0"
+
+
+def test_bedrock_client_builds_without_a_named_profile(monkeypatch):
+    monkeypatch.setattr(planner, "_bedrock_client", None)
+    client = planner._bedrock(60, profile=None)
+    assert client.meta.region_name == "us-west-2"
+    assert client.meta.service_model.service_name == "bedrock-runtime"
+    monkeypatch.setattr(planner, "_bedrock_client", None)
 
 
 def test_unknown_backend_is_rejected(monkeypatch):

@@ -1,7 +1,8 @@
 """Planner: observation -> strict JSON action. Two backends behind plan_action.
 
-bedrock (default): an amazon nova vision model on Bedrock Converse, us-west-2.
-ollama: a local qwen3-vl model over the ollama HTTP API (kept for offline dev).
+bedrock: an amazon nova vision model on Bedrock Converse (opt in with
+NOT_NOVA_ACT_PLANNER_BACKEND=bedrock).
+ollama (default): a local qwen3-vl model over the ollama HTTP API.
 Both use prompt-level JSON discipline and parse the reply the same way."""
 
 from __future__ import annotations
@@ -15,10 +16,12 @@ from pydantic import BaseModel, Field
 OLLAMA_URL = os.environ.get("OLLAMA_URL", "http://127.0.0.1:11434")
 PLANNER_MODEL = os.environ.get("NOT_NOVA_ACT_PLANNER_MODEL", "qwen3-vl:8b")
 
-PLANNER_BACKEND = os.environ.get("NOT_NOVA_ACT_PLANNER_BACKEND", "bedrock")
+PLANNER_BACKEND = os.environ.get("NOT_NOVA_ACT_PLANNER_BACKEND", "ollama")
 BEDROCK_MODEL = os.environ.get("NOT_NOVA_ACT_BEDROCK_MODEL", "amazon.nova-lite-v1:0")
 BEDROCK_REGION = os.environ.get("NOT_NOVA_ACT_BEDROCK_REGION", "us-west-2")
-BEDROCK_PROFILE = os.environ.get("NOT_NOVA_ACT_BEDROCK_PROFILE", "jitsi-video-hosting")
+# Unset means the boto3 default credential chain. This box sets it to
+# jitsi-video-hosting in the service environment, not in code.
+BEDROCK_PROFILE = os.environ.get("NOT_NOVA_ACT_BEDROCK_PROFILE") or None
 
 
 class ActionPlan(BaseModel):
@@ -88,9 +91,9 @@ _bedrock_client: Any = None
 
 
 def _bedrock(timeout: int, region: str = BEDROCK_REGION,
-             profile: str = BEDROCK_PROFILE) -> Any:
-    """Lazy bedrock-runtime client. The profile names an sso or agent profile
-    in ~/.aws/config; credentials are read there, never from this code."""
+             profile: str | None = BEDROCK_PROFILE) -> Any:
+    """Lazy bedrock-runtime client. A named profile comes from ~/.aws/config;
+    credentials are read there, never from this code."""
     global _bedrock_client
     if _bedrock_client is None:
         import boto3
